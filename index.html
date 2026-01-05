@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyber-Mechanical DeFi Risk Engine</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
+
+        :root {
+            --bg-dark: #020617;
+            --accent-green: #22c55e;
+            --accent-orange: #f59e0b;
+            --accent-red: #ef4444;
+            --accent-blue: #38bdf8;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: #e2e8f0;
+            font-family: 'JetBrains+Mono', monospace;
+            overflow-x: hidden;
+        }
+
+        /* Animated Grid Background */
+        .grid-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-image: 
+                linear-gradient(rgba(30, 41, 59, 0.2) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(30, 41, 59, 0.2) 1px, transparent 1px);
+            background-size: 40px 40px;
+            perspective: 1000px;
+            transform: rotateX(20deg);
+            z-index: -1;
+            animation: grid-move 20s linear infinite;
+        }
+
+        @keyframes grid-move {
+            from { background-position: 0 0; }
+            to { background-position: 0 40px; }
+        }
+
+        /* Scanline Overlay */
+        .scanline {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(
+                to bottom,
+                rgba(18, 16, 16, 0) 50%,
+                rgba(0, 0, 0, 0.1) 50%
+            );
+            background-size: 100% 4px;
+            z-index: 100;
+            pointer-events: none;
+            opacity: 0.3;
+        }
+
+        .screen-panel {
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid #1e293b;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .screen-panel.active::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 50%;
+            height: 100%;
+            background: linear-gradient(
+                to right,
+                transparent,
+                rgba(56, 189, 248, 0.1),
+                transparent
+            );
+            transform: skewX(-25deg);
+            animation: sweep 2s infinite;
+        }
+
+        @keyframes sweep {
+            100% { left: 200%; }
+        }
+
+        /* Focus Blink Animation */
+        @keyframes focus-blink {
+            0%, 100% { background: rgba(15, 23, 42, 0.8); }
+            50% { background: rgba(30, 41, 59, 0.95); }
+        }
+
+        .focus-step {
+            animation: focus-blink 1.5s infinite ease-in-out;
+            z-index: 20;
+            transform: scale(1.02);
+        }
+
+        .active-green { border-color: var(--accent-green); box-shadow: 0 0 15px rgba(34, 197, 94, 0.4); }
+        .active-orange { border-color: var(--accent-orange); box-shadow: 0 0 15px rgba(245, 158, 11, 0.4); }
+        .active-red { border-color: var(--accent-red); box-shadow: 0 0 25px rgba(239, 68, 68, 0.6); }
+
+        .glitch-text {
+            animation: glitch 0.3s infinite;
+        }
+
+        @keyframes glitch {
+            0% { transform: translate(0); text-shadow: 2px 0 var(--accent-red); }
+            20% { transform: translate(-1px, 1px); }
+            40% { transform: translate(-1px, -1px); text-shadow: -2px 0 var(--accent-blue); }
+            60% { transform: translate(1px, 1px); }
+            80% { transform: translate(1px, -1px); }
+            100% { transform: translate(0); }
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translate(0, 0); }
+            10%, 30%, 50%, 70%, 90% { transform: translate(-2px, -2px); }
+            20%, 40%, 60%, 80% { transform: translate(2px, 2px); }
+        }
+
+        .shake-active {
+            animation: shake 0.5s infinite;
+        }
+
+        .data-bar {
+            height: 3px;
+            background: #0f172a;
+            border-radius: 2px;
+            margin-top: 10px;
+            overflow: hidden;
+        }
+
+        .data-bar-fill {
+            height: 100%;
+            width: 0%;
+            transition: width 1.5s ease-out;
+        }
+
+        .connector {
+            width: 2px;
+            height: 20px;
+            margin: 0 auto;
+            background: #1e293b;
+            position: relative;
+        }
+
+        .connector-flow {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to bottom, transparent, var(--accent-blue), transparent);
+            animation: flow 1.2s linear infinite;
+            opacity: 0;
+        }
+
+        .active-connector .connector-flow { opacity: 1; }
+
+        @keyframes flow {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(100%); }
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 10px;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-10 flex flex-col items-center">
+    <div class="grid-bg"></div>
+    <div class="scanline"></div>
+
+    <div id="main-container" class="w-full max-w-2xl relative z-10">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-3xl font-bold tracking-widest text-slate-400 mb-3 uppercase">
+                <span class="text-sky-400">Risk</span> Engine Console
+            </h1>
+            <div id="scenario-badge" class="inline-flex items-center px-6 py-2 border border-slate-700 rounded-lg bg-slate-900/80 backdrop-blur-xl">
+                <span class="status-dot bg-slate-500" id="status-dot"></span>
+                <span id="scenario-name" class="text-lg font-bold uppercase tracking-tight">Initializing System...</span>
+            </div>
+        </header>
+
+        <!-- Mechanical Layout -->
+        <div class="space-y-0">
+            
+            <!-- Module 1: Value Shock -->
+            <div id="step-1" class="screen-panel rounded-t-xl p-5 opacity-40">
+                <div class="flex justify-between items-center mb-3">
+                    <span class="text-[11px] text-sky-400 font-bold uppercase tracking-[0.2em]">01 // Artwork Value Shock</span>
+                    <span class="text-[10px] text-slate-500 font-mono" id="ts-1">--:--:--</span>
+                </div>
+                <div class="content-box min-h-[24px] text-base font-medium"></div>
+                <div class="data-bar"><div class="data-bar-fill"></div></div>
+            </div>
+
+            <div class="connector" id="conn-1"><div class="connector-flow"></div></div>
+
+            <!-- Module 2: Collateral Outcome -->
+            <div id="step-2" class="screen-panel p-5 opacity-40">
+                <div class="flex justify-between items-center mb-3">
+                    <span class="text-[11px] text-sky-400 font-bold uppercase tracking-[0.2em]">02 // Collateral Ratio Outcome</span>
+                    <span class="text-[10px] text-slate-500 font-mono" id="ts-2">--:--:--</span>
+                </div>
+                <div class="content-box min-h-[24px] text-base font-medium"></div>
+                <div class="data-bar"><div class="data-bar-fill"></div></div>
+            </div>
+
+            <div class="connector" id="conn-2"><div class="connector-flow"></div></div>
+
+            <!-- Module 3: Liquidation Status -->
+            <div id="step-3" class="screen-panel p-5 opacity-40">
+                <div class="flex justify-between items-center mb-3">
+                    <span class="text-[11px] text-sky-400 font-bold uppercase tracking-[0.2em]">03 // Liquidation Triggered</span>
+                    <span class="text-[10px] text-slate-500 font-mono" id="ts-3">--:--:--</span>
+                </div>
+                <div class="content-box min-h-[24px] text-base font-medium"></div>
+                <div class="data-bar"><div class="data-bar-fill"></div></div>
+            </div>
+
+            <div class="connector" id="conn-3"><div class="connector-flow"></div></div>
+
+            <!-- Module 4: Governance Action -->
+            <div id="step-4" class="screen-panel rounded-b-xl p-5 border-b-2 opacity-40">
+                <div class="flex justify-between items-center mb-3">
+                    <span class="text-[11px] text-sky-400 font-bold uppercase tracking-[0.2em]">04 // Governance Action</span>
+                    <span class="text-[10px] text-slate-500 font-mono" id="ts-4">--:--:--</span>
+                </div>
+                <div class="content-box min-h-[24px] text-base font-medium"></div>
+                <div class="data-bar"><div class="data-bar-fill"></div></div>
+            </div>
+
+        </div>
+
+        <!-- System Stats Footer -->
+        <div class="mt-8 grid grid-cols-3 gap-4 text-[10px] text-slate-500 uppercase tracking-widest text-center border-t border-slate-800 pt-4">
+            <div class="border-r border-slate-800">Ratio Threshold: <span class="text-slate-300">150%</span></div>
+            <div class="border-r border-slate-800">Status: <span id="system-status" class="text-green-500">Nominal</span></div>
+            <div id="clock">00:00:00</div>
+        </div>
+    </div>
+
+    <script>
+        const scenarios = [
+            {
+                name: "Normal Market",
+                color: "green",
+                class: "active-green",
+                barColor: "bg-green-500",
+                steps: [
+                    "Mild appreciation / low volatility",
+                    "Healthy. Stable Ratio: 150%+",
+                    "No Liquidation Detected",
+                    "Governance Status: None Required"
+                ]
+            },
+            {
+                name: "Stress Scenario",
+                color: "orange",
+                class: "active-orange",
+                barColor: "bg-orange-500",
+                steps: [
+                    "30–40% sudden value drop",
+                    "Temporarily below 150% threshold",
+                    "LIQUIDATION TRIGGERED: YES",
+                    "Action: Issuance halted, governance vote"
+                ]
+            },
+            {
+                name: "Black Swan Event",
+                color: "red",
+                class: "active-red",
+                barColor: "bg-red-600",
+                steps: [
+                    "CRITICAL: Extreme drop + Oracle delay",
+                    "RATIO CRITICAL: Persistently below threshold",
+                    "FORCE LIQUIDATION: ACTIVE",
+                    "FINAL ACTION: Protocol wind-down"
+                ]
+            }
+        ];
+
+        let currentIdx = 0;
+        let running = false;
+
+        async function typeText(el, text) {
+            el.textContent = "";
+            for (let char of text) {
+                el.textContent += char;
+                // Slowed down typing effect (from 25ms to 50ms)
+                await new Promise(r => setTimeout(r, 50));
+            }
+        }
+
+        function resetConsole() {
+            document.getElementById('main-container').classList.remove('shake-active');
+            for (let i = 1; i <= 4; i++) {
+                const panel = document.getElementById(`step-${i}`);
+                const conn = document.getElementById(`conn-${i}`);
+                panel.className = "screen-panel p-5 opacity-40 " + (i===1 ? "rounded-t-xl" : i===4 ? "rounded-b-xl border-b-2" : "");
+                panel.classList.remove('focus-step');
+                panel.querySelector('.content-box').textContent = "";
+                panel.querySelector('.data-bar-fill').style.width = "0%";
+                if (conn) conn.classList.remove('active-connector');
+            }
+        }
+
+        async function startCycle() {
+            if (running) return;
+            running = true;
+
+            resetConsole();
+            const s = scenarios[currentIdx];
+            
+            // UI Header Updates
+            const nameEl = document.getElementById('scenario-name');
+            const dotEl = document.getElementById('status-dot');
+            const systemStatus = document.getElementById('system-status');
+            
+            nameEl.textContent = s.name;
+            nameEl.className = `text-lg font-bold uppercase tracking-tight text-${s.color}-400 ${s.color === 'red' ? 'glitch-text' : ''}`;
+            dotEl.className = `status-dot bg-${s.color}-500 shadow-[0_0_15px_rgba(255,255,255,0.2)]`;
+            systemStatus.textContent = s.color === 'green' ? "Nominal" : s.color === 'orange' ? "Warning" : "Critical";
+            systemStatus.className = `text-${s.color}-500`;
+
+            if (s.color === 'red') {
+                document.getElementById('main-container').classList.add('shake-active');
+            }
+
+            // Iterate Modules
+            for (let i = 0; i < s.steps.length; i++) {
+                const stepIdx = i + 1;
+                const panel = document.getElementById(`step-${stepIdx}`);
+                const conn = document.getElementById(`conn-${stepIdx}`);
+                const ts = document.getElementById(`ts-${stepIdx}`);
+                const bar = panel.querySelector('.data-bar-fill');
+
+                // Clear focus from previous
+                if (i > 0) {
+                    document.getElementById(`step-${i}`).classList.remove('focus-step');
+                }
+
+                // Activate panel and add focus "blink" pulse
+                panel.classList.replace('opacity-40', 'opacity-100');
+                panel.classList.add(s.class, 'active', 'focus-step');
+                ts.textContent = new Date().toLocaleTimeString('en-GB');
+                
+                // Bar animation
+                bar.className = `data-bar-fill ${s.barColor}`;
+                bar.style.width = "100%";
+
+                // Content
+                await typeText(panel.querySelector('.content-box'), s.steps[i]);
+                
+                // Connector flow
+                if (conn) conn.classList.add('active-connector');
+                
+                // Slower pause between modules (from 1000ms to 2500ms)
+                await new Promise(r => setTimeout(r, 2500));
+            }
+
+            // Final module stays focused for a bit
+            await new Promise(r => setTimeout(r, 2000));
+            
+            currentIdx = (currentIdx + 1) % scenarios.length;
+            running = false;
+        }
+
+        // Clock Update
+        setInterval(() => {
+            document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB');
+        }, 1000);
+
+        // Loop the engine with a longer interval for slower pace (from 15s to 28s)
+        startCycle();
+        setInterval(startCycle, 28000);
+    </script>
+</body>
+</html>
